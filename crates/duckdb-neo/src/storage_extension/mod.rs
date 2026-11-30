@@ -9,7 +9,8 @@
 //! - [`bind_table`](StorageExtensionCallbacks::bind_table) names the table function that reads one table.
 //!
 //! DuckDB caches every answer for as long as the database stays attached, lists lazily, and binds a table on first
-//! use. A failed callback is not cached. The scan function must be a plain table function, not a table in-out
+//! use. A lookup of a schema or table that was not listed asks the list callback again, so one created remotely
+//! after the listing is found; names are only added. A failed callback is not cached. The scan function must be a plain table function, not a table in-out
 //! function such as `range`.
 
 use crate::{
