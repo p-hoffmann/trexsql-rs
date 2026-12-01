@@ -1443,6 +1443,22 @@ pub struct _duckdb_v2_storage_bind_info {
 }
 #[doc = " A borrowed opaque handle passed to the bind-table callback, through which it names the table function that reads the\n table. Valid only for the duration of the callback."]
 pub type duckdb_v2_storage_bind_info_handle = *mut _duckdb_v2_storage_bind_info;
+#[doc = " A borrowed opaque handle to the INSERT statement being served, passed to the insert callbacks. The same handle is\n passed to every callback of one statement, but each is valid only for the duration of its callback."]
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct _duckdb_v2_storage_insert_info {
+    pub internal_ptr: *mut ::std::os::raw::c_void,
+}
+#[doc = " A borrowed opaque handle to the INSERT statement being served, passed to the insert callbacks. The same handle is\n passed to every callback of one statement, but each is valid only for the duration of its callback."]
+pub type duckdb_v2_storage_insert_info_handle = *mut _duckdb_v2_storage_insert_info;
+#[doc = " A borrowed opaque handle to the DELETE statement being served, passed to the delete callback. Valid only for the\n duration of the callback."]
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct _duckdb_v2_storage_delete_info {
+    pub internal_ptr: *mut ::std::os::raw::c_void,
+}
+#[doc = " A borrowed opaque handle to the DELETE statement being served, passed to the delete callback. Valid only for the\n duration of the callback."]
+pub type duckdb_v2_storage_delete_info_handle = *mut _duckdb_v2_storage_delete_info;
 #[doc = " Serves an ATTACH. Inspect the path and options, connect or validate as needed, and store per-database state with\n `duckdb_v2_storage_attach_info_set_catalog_data()`. Report an error through `err` to fail the ATTACH."]
 pub type duckdb_v2_storage_attach_callback_fn = ::std::option::Option<
     unsafe extern "C" fn(
@@ -1463,6 +1479,39 @@ pub type duckdb_v2_storage_list_callback_fn = ::std::option::Option<
 pub type duckdb_v2_storage_bind_callback_fn = ::std::option::Option<
     unsafe extern "C" fn(
         info: duckdb_v2_storage_bind_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Starts serving one INSERT statement, before any row is appended. Open a remote statement or transaction here and keep\n it with `duckdb_v2_storage_insert_info_set_state()`. Report an error through `err` to fail the INSERT; the append and\n finish callbacks are then not invoked."]
+pub type duckdb_v2_storage_insert_begin_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Receives the next rows of the INSERT. The chunk holds one vector per column of the table, in table column order and\n with the table's column types, whatever column list the statement named: omitted columns carry their default, NULL\n when the table declares none. Invoked from one thread at a time, once or more per statement. The callback may flatten\n the chunk's vectors in place and must not otherwise modify the chunk. Report an error through `err` to fail the\n INSERT; the finish callback is then not invoked."]
+pub type duckdb_v2_storage_insert_append_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        chunk: duckdb_v2_data_chunk_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Completes one INSERT statement after its last chunk was appended; only invoked when the begin callback and every\n append succeeded. Commit or flush remote work here. Report an error through `err` to fail the INSERT."]
+pub type duckdb_v2_storage_insert_finish_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Serves one DELETE statement: delete the rows matching `duckdb_v2_storage_delete_info_get_predicate()` from the remote\n table and report how many with `duckdb_v2_storage_delete_info_set_row_count()`. Invoked once per execution of the\n statement. Report an error through `err` to fail the DELETE."]
+pub type duckdb_v2_storage_delete_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
         context: duckdb_v2_context_handle,
         err: *mut duckdb_v2_error_info_handle,
     ),
@@ -6328,6 +6377,129 @@ pub struct duckdb_ext_api_v2 {
         unsafe extern "C" fn(
             info: duckdb_v2_storage_list_info_handle,
             data: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_get_catalog_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            data: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_get_predicate: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            predicate: *mut duckdb_v2_str,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_get_schema_name: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            schema: *mut duckdb_v2_identifier_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_get_table_name: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            table: *mut duckdb_v2_identifier_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_get_user_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            data: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_delete_info_set_row_count: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_delete_info_handle,
+            count: idx_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_extension_set_delete: ::std::option::Option<
+        unsafe extern "C" fn(
+            storage: duckdb_v2_storage_extension_handle,
+            callback: duckdb_v2_storage_delete_callback_fn,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_extension_set_insert: ::std::option::Option<
+        unsafe extern "C" fn(
+            storage: duckdb_v2_storage_extension_handle,
+            begin: duckdb_v2_storage_insert_begin_callback_fn,
+            append: duckdb_v2_storage_insert_append_callback_fn,
+            finish: duckdb_v2_storage_insert_finish_callback_fn,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_catalog_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            data: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_column_count: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            count: *mut idx_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_column_name: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            index: idx_t,
+            name: *mut duckdb_v2_identifier_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_column_type: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            index: idx_t,
+            type_: *mut duckdb_v2_logical_type_handle,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_schema_name: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            schema: *mut duckdb_v2_identifier_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_state: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            state: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_table_name: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            table: *mut duckdb_v2_identifier_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_get_user_data: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            data: *mut *mut ::std::os::raw::c_void,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_storage_insert_info_set_state: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_storage_insert_info_handle,
+            state: *mut duckdb_v2_opaque,
             err: *mut duckdb_v2_error_info_handle,
         ) -> DUCKDB_V2_ERROR,
     >,
@@ -20343,6 +20515,371 @@ pub unsafe extern "C" fn duckdb_v2_storage_list_info_get_user_data(
     (fun)(info, data, err)
 }
 
+static __DUCKDB_V2_STORAGE_DELETE_INFO_GET_CATALOG_DATA: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_get_catalog_data(
+    info: duckdb_v2_storage_delete_info_handle,
+    data: *mut *mut ::std::os::raw::c_void,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_GET_CATALOG_DATA
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, data, err)
+}
+
+static __DUCKDB_V2_STORAGE_DELETE_INFO_GET_PREDICATE: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_get_predicate(
+    info: duckdb_v2_storage_delete_info_handle,
+    predicate: *mut duckdb_v2_str,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_GET_PREDICATE
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        predicate: *mut duckdb_v2_str,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, predicate, err)
+}
+
+static __DUCKDB_V2_STORAGE_DELETE_INFO_GET_SCHEMA_NAME: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_get_schema_name(
+    info: duckdb_v2_storage_delete_info_handle,
+    schema: *mut duckdb_v2_identifier_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_GET_SCHEMA_NAME
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        schema: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, schema, err)
+}
+
+static __DUCKDB_V2_STORAGE_DELETE_INFO_GET_TABLE_NAME: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_get_table_name(
+    info: duckdb_v2_storage_delete_info_handle,
+    table: *mut duckdb_v2_identifier_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_GET_TABLE_NAME
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        table: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, table, err)
+}
+
+static __DUCKDB_V2_STORAGE_DELETE_INFO_GET_USER_DATA: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_get_user_data(
+    info: duckdb_v2_storage_delete_info_handle,
+    data: *mut *mut ::std::os::raw::c_void,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_GET_USER_DATA
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, data, err)
+}
+
+static __DUCKDB_V2_STORAGE_DELETE_INFO_SET_ROW_COUNT: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_delete_info_set_row_count(
+    info: duckdb_v2_storage_delete_info_handle,
+    count: idx_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_DELETE_INFO_SET_ROW_COUNT
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        count: idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, count, err)
+}
+
+static __DUCKDB_V2_STORAGE_EXTENSION_SET_DELETE: ::std::sync::atomic::AtomicPtr<()> = ::std::sync::atomic::AtomicPtr::new(
+    ::std::ptr::null_mut(),
+);
+pub unsafe extern "C" fn duckdb_v2_storage_extension_set_delete(
+    storage: duckdb_v2_storage_extension_handle,
+    callback: duckdb_v2_storage_delete_callback_fn,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_EXTENSION_SET_DELETE
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        storage: duckdb_v2_storage_extension_handle,
+        callback: duckdb_v2_storage_delete_callback_fn,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(storage, callback, err)
+}
+
+static __DUCKDB_V2_STORAGE_EXTENSION_SET_INSERT: ::std::sync::atomic::AtomicPtr<()> = ::std::sync::atomic::AtomicPtr::new(
+    ::std::ptr::null_mut(),
+);
+pub unsafe extern "C" fn duckdb_v2_storage_extension_set_insert(
+    storage: duckdb_v2_storage_extension_handle,
+    begin: duckdb_v2_storage_insert_begin_callback_fn,
+    append: duckdb_v2_storage_insert_append_callback_fn,
+    finish: duckdb_v2_storage_insert_finish_callback_fn,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_EXTENSION_SET_INSERT
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        storage: duckdb_v2_storage_extension_handle,
+        begin: duckdb_v2_storage_insert_begin_callback_fn,
+        append: duckdb_v2_storage_insert_append_callback_fn,
+        finish: duckdb_v2_storage_insert_finish_callback_fn,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(storage, begin, append, finish, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_CATALOG_DATA: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_catalog_data(
+    info: duckdb_v2_storage_insert_info_handle,
+    data: *mut *mut ::std::os::raw::c_void,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_CATALOG_DATA
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, data, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_COUNT: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_column_count(
+    info: duckdb_v2_storage_insert_info_handle,
+    count: *mut idx_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_COUNT
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        count: *mut idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, count, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_NAME: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_column_name(
+    info: duckdb_v2_storage_insert_info_handle,
+    index: idx_t,
+    name: *mut duckdb_v2_identifier_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_NAME
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        index: idx_t,
+        name: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, index, name, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_TYPE: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_column_type(
+    info: duckdb_v2_storage_insert_info_handle,
+    index: idx_t,
+    type_: *mut duckdb_v2_logical_type_handle,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_TYPE
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        index: idx_t,
+        type_: *mut duckdb_v2_logical_type_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, index, type_, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_SCHEMA_NAME: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_schema_name(
+    info: duckdb_v2_storage_insert_info_handle,
+    schema: *mut duckdb_v2_identifier_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_SCHEMA_NAME
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        schema: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, schema, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_STATE: ::std::sync::atomic::AtomicPtr<()> = ::std::sync::atomic::AtomicPtr::new(
+    ::std::ptr::null_mut(),
+);
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_state(
+    info: duckdb_v2_storage_insert_info_handle,
+    state: *mut *mut ::std::os::raw::c_void,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_STATE
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        state: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, state, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_TABLE_NAME: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_table_name(
+    info: duckdb_v2_storage_insert_info_handle,
+    table: *mut duckdb_v2_identifier_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_TABLE_NAME
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        table: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, table, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_GET_USER_DATA: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_get_user_data(
+    info: duckdb_v2_storage_insert_info_handle,
+    data: *mut *mut ::std::os::raw::c_void,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_GET_USER_DATA
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, data, err)
+}
+
+static __DUCKDB_V2_STORAGE_INSERT_INFO_SET_STATE: ::std::sync::atomic::AtomicPtr<()> = ::std::sync::atomic::AtomicPtr::new(
+    ::std::ptr::null_mut(),
+);
+pub unsafe extern "C" fn duckdb_v2_storage_insert_info_set_state(
+    info: duckdb_v2_storage_insert_info_handle,
+    state: *mut duckdb_v2_opaque,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_STORAGE_INSERT_INFO_SET_STATE
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        state: *mut duckdb_v2_opaque,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, state, err)
+}
+
 /// Like DUCKDB_EXTENSION_API_INIT macro
 pub unsafe fn duckdb_rs_extension_api_v2_init(
     input: &duckdb_v2_extension_input,
@@ -22978,6 +23515,74 @@ pub unsafe fn duckdb_rs_extension_api_v2_init(
     }
     if let Some(fun) = (*p_api).duckdb_v2_storage_list_info_get_user_data {
         __DUCKDB_V2_STORAGE_LIST_INFO_GET_USER_DATA
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_get_catalog_data {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_GET_CATALOG_DATA
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_get_predicate {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_GET_PREDICATE
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_get_schema_name {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_GET_SCHEMA_NAME
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_get_table_name {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_GET_TABLE_NAME
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_get_user_data {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_GET_USER_DATA
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_delete_info_set_row_count {
+        __DUCKDB_V2_STORAGE_DELETE_INFO_SET_ROW_COUNT
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_extension_set_delete {
+        __DUCKDB_V2_STORAGE_EXTENSION_SET_DELETE
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_extension_set_insert {
+        __DUCKDB_V2_STORAGE_EXTENSION_SET_INSERT
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_catalog_data {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_CATALOG_DATA
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_column_count {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_COUNT
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_column_name {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_NAME
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_column_type {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_COLUMN_TYPE
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_schema_name {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_SCHEMA_NAME
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_state {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_STATE
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_table_name {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_TABLE_NAME
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_get_user_data {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_GET_USER_DATA
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_set_state {
+        __DUCKDB_V2_STORAGE_INSERT_INFO_SET_STATE
             .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
     }
     Ok(true)

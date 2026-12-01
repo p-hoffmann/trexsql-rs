@@ -4689,6 +4689,22 @@ pub struct _duckdb_v2_storage_bind_info {
 }
 #[doc = " A borrowed opaque handle passed to the bind-table callback, through which it names the table function that reads the\n table. Valid only for the duration of the callback."]
 pub type duckdb_v2_storage_bind_info_handle = *mut _duckdb_v2_storage_bind_info;
+#[doc = " A borrowed opaque handle to the INSERT statement being served, passed to the insert callbacks. The same handle is\n passed to every callback of one statement, but each is valid only for the duration of its callback."]
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct _duckdb_v2_storage_insert_info {
+    pub internal_ptr: *mut ::std::os::raw::c_void,
+}
+#[doc = " A borrowed opaque handle to the INSERT statement being served, passed to the insert callbacks. The same handle is\n passed to every callback of one statement, but each is valid only for the duration of its callback."]
+pub type duckdb_v2_storage_insert_info_handle = *mut _duckdb_v2_storage_insert_info;
+#[doc = " A borrowed opaque handle to the DELETE statement being served, passed to the delete callback. Valid only for the\n duration of the callback."]
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct _duckdb_v2_storage_delete_info {
+    pub internal_ptr: *mut ::std::os::raw::c_void,
+}
+#[doc = " A borrowed opaque handle to the DELETE statement being served, passed to the delete callback. Valid only for the\n duration of the callback."]
+pub type duckdb_v2_storage_delete_info_handle = *mut _duckdb_v2_storage_delete_info;
 #[doc = " Serves an ATTACH. Inspect the path and options, connect or validate as needed, and store per-database state with\n `duckdb_v2_storage_attach_info_set_catalog_data()`. Report an error through `err` to fail the ATTACH."]
 pub type duckdb_v2_storage_attach_callback_fn = ::std::option::Option<
     unsafe extern "C" fn(
@@ -4713,8 +4729,41 @@ pub type duckdb_v2_storage_bind_callback_fn = ::std::option::Option<
         err: *mut duckdb_v2_error_info_handle,
     ),
 >;
+#[doc = " Starts serving one INSERT statement, before any row is appended. Open a remote statement or transaction here and keep\n it with `duckdb_v2_storage_insert_info_set_state()`. Report an error through `err` to fail the INSERT; the append and\n finish callbacks are then not invoked."]
+pub type duckdb_v2_storage_insert_begin_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Receives the next rows of the INSERT. The chunk holds one vector per column of the table, in table column order and\n with the table's column types, whatever column list the statement named: omitted columns carry their default, NULL\n when the table declares none. Invoked from one thread at a time, once or more per statement. The callback may flatten\n the chunk's vectors in place and must not otherwise modify the chunk. Report an error through `err` to fail the\n INSERT; the finish callback is then not invoked."]
+pub type duckdb_v2_storage_insert_append_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        chunk: duckdb_v2_data_chunk_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Completes one INSERT statement after its last chunk was appended; only invoked when the begin callback and every\n append succeeded. Commit or flush remote work here. Report an error through `err` to fail the INSERT."]
+pub type duckdb_v2_storage_insert_finish_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_insert_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
+#[doc = " Serves one DELETE statement: delete the rows matching `duckdb_v2_storage_delete_info_get_predicate()` from the remote\n table and report how many with `duckdb_v2_storage_delete_info_set_row_count()`. Invoked once per execution of the\n statement. Report an error through `err` to fail the DELETE."]
+pub type duckdb_v2_storage_delete_callback_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        info: duckdb_v2_storage_delete_info_handle,
+        context: duckdb_v2_context_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ),
+>;
 unsafe extern "C" {
-    #[doc = " Creates a new storage extension through a factory.\n\n Configure it with `duckdb_v2_storage_extension_set_attach()`, `duckdb_v2_storage_extension_set_list_schemas()`,\n `duckdb_v2_storage_extension_set_list_tables()` and `duckdb_v2_storage_extension_set_bind_table()`, all four of which\n are required, then register it. The caller owns the returned handle and must destroy it with\n `duckdb_v2_storage_extension_destroy()`, also after registration. It can only be registered on the database the\n factory belongs to.\n\n history:\n - unstable: v2.0.0\n\n @param factory The factory to create the storage extension through.\n @param storage On success, receives the newly created storage extension. Owned by the caller.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    #[doc = " Creates a new storage extension through a factory.\n\n Configure it with `duckdb_v2_storage_extension_set_attach()`, `duckdb_v2_storage_extension_set_list_schemas()`,\n `duckdb_v2_storage_extension_set_list_tables()` and `duckdb_v2_storage_extension_set_bind_table()`, all four of which\n are required, and optionally with `duckdb_v2_storage_extension_set_insert()` and\n `duckdb_v2_storage_extension_set_delete()`, then register it. The caller owns the returned handle and must destroy it\n with `duckdb_v2_storage_extension_destroy()`, also after registration. It can only be registered on the database the\n factory belongs to.\n\n history:\n - unstable: v2.0.0\n\n @param factory The factory to create the storage extension through.\n @param storage On success, receives the newly created storage extension. Owned by the caller.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
     pub fn duckdb_v2_storage_extension_create(
         factory: duckdb_v2_factory_handle,
         storage: *mut duckdb_v2_storage_extension_handle,
@@ -4922,6 +4971,146 @@ unsafe extern "C" {
         info: duckdb_v2_storage_bind_info_handle,
         name: *const duckdb_v2_identifier_t,
         type_: duckdb_v2_logical_type_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Makes the tables of the storage extension accept INSERT. Optional: without it, INSERT fails as read-only. For every\n INSERT statement, `begin` is invoked once, then `append` once per chunk of rows, then `finish` once after the last\n chunk, all with the same `duckdb_v2_storage_insert_info_handle` handle. `COPY <table> FROM ...` into such a table\n goes through the same callbacks. A failing callback fails the statement and no further callback of it is invoked. The\n statement reports the number of rows appended. The engine keeps no copy of the rows and does not undo what the\n callbacks wrote when the statement or its transaction fails or rolls back. All three callbacks are required.\n\n history:\n - unstable: v2.0.0\n\n @param storage The storage extension.\n @param begin The callback invoked once per INSERT statement, before any row.\n @param append The callback invoked once per chunk of rows.\n @param finish The callback invoked once per INSERT statement, after the last chunk.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_extension_set_insert(
+        storage: duckdb_v2_storage_extension_handle,
+        begin: duckdb_v2_storage_insert_begin_callback_fn,
+        append: duckdb_v2_storage_insert_append_callback_fn,
+        finish: duckdb_v2_storage_insert_finish_callback_fn,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the user data set via `duckdb_v2_storage_extension_set_user_data()`.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param data Receives the user data pointer, or null if none was set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_user_data(
+        info: duckdb_v2_storage_insert_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the per-database state set via `duckdb_v2_storage_attach_info_set_catalog_data()`.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param data Receives the state pointer, or null if none was set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_catalog_data(
+        info: duckdb_v2_storage_insert_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the schema of the table being inserted into, with the casing the list-schemas callback reported.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param schema Receives a borrowed view of the schema name. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_schema_name(
+        info: duckdb_v2_storage_insert_info_handle,
+        schema: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the name of the table being inserted into, with the casing the list-tables callback reported.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param table Receives a borrowed view of the table name. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_table_name(
+        info: duckdb_v2_storage_insert_info_handle,
+        table: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the number of columns of the table, which is the number of vectors of every appended chunk.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param count Receives the number of columns.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_column_count(
+        info: duckdb_v2_storage_insert_info_handle,
+        count: *mut idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the name of the table column at the given index, in table column order. An out-of-range index results in an\n error.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param index The index of the column, below `duckdb_v2_storage_insert_info_get_column_count()`.\n @param name Receives a borrowed view of the column name. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_column_name(
+        info: duckdb_v2_storage_insert_info_handle,
+        index: idx_t,
+        name: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the type of the table column at the given index, which is the type of the matching vector of every appended\n chunk. An out-of-range index results in an error.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param index The index of the column, below `duckdb_v2_storage_insert_info_get_column_count()`.\n @param type Receives the column type. Owned by the caller; destroy via `duckdb_v2_logical_type_destroy()`.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_column_type(
+        info: duckdb_v2_storage_insert_info_handle,
+        index: idx_t,
+        type_: *mut duckdb_v2_logical_type_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Stores per-statement state, retrievable from the later callbacks of the same INSERT statement with\n `duckdb_v2_storage_insert_info_get_state()`. The opaque handle bundles the pointer with an optional destructor, which\n the engine invokes exactly once: after the finish callback returns or, when the statement fails or is interrupted,\n before the failed execution reports its error, also for a prepared statement that stays alive. Setting the state\n again destroys the previous one.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param state Opaque handle bundling the state pointer plus an optional destructor.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_set_state(
+        info: duckdb_v2_storage_insert_info_handle,
+        state: *mut duckdb_v2_opaque,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the per-statement state set via `duckdb_v2_storage_insert_info_set_state()`.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param state Receives the state pointer, or null if none was set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_insert_info_get_state(
+        info: duckdb_v2_storage_insert_info_handle,
+        state: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Makes the tables of the storage extension accept DELETE. Optional: without it, DELETE fails as read-only. The engine\n does not read the rows to delete: it renders the statement's WHERE clause as SQL (see\n `duckdb_v2_storage_delete_info_get_predicate()`) and invokes `callback` once per execution of the statement, which\n reports the number of rows deleted. A DELETE whose WHERE clause cannot be rendered fails before the callback is\n invoked, and so do DELETE statements with a USING or a RETURNING clause; one whose WHERE clause can never be true\n deletes nothing without invoking it. The engine does not undo what the callback deleted when the statement's\n transaction rolls back.\n\n history:\n - unstable: v2.0.0\n\n @param storage The storage extension.\n @param callback The callback invoked once per execution of a DELETE statement.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_extension_set_delete(
+        storage: duckdb_v2_storage_extension_handle,
+        callback: duckdb_v2_storage_delete_callback_fn,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the user data set via `duckdb_v2_storage_extension_set_user_data()`.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param data Receives the user data pointer, or null if none was set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_get_user_data(
+        info: duckdb_v2_storage_delete_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the per-database state set via `duckdb_v2_storage_attach_info_set_catalog_data()`.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param data Receives the state pointer, or null if none was set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_get_catalog_data(
+        info: duckdb_v2_storage_delete_info_handle,
+        data: *mut *mut ::std::os::raw::c_void,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the schema of the table being deleted from, with the casing the list-schemas callback reported.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param schema Receives a borrowed view of the schema name. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_get_schema_name(
+        info: duckdb_v2_storage_delete_info_handle,
+        schema: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the name of the table being deleted from, with the casing the list-tables callback reported.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param table Receives a borrowed view of the table name. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_get_table_name(
+        info: duckdb_v2_storage_delete_info_handle,
+        table: *mut duckdb_v2_identifier_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the WHERE clause of the DELETE as SQL over the table's columns, without the `WHERE` keyword. An empty\n string means that every row is to be deleted. The clause is rendered from the condition as written, before any\n optimization, so the scan's filter pushdown and statistics never change it. Parameters of a prepared statement arrive\n as the literals of the execution. Constant operands arrive evaluated. A top-level `AND` term that is constant is\n evaluated too: one that is always true is left out, and one that is never true makes the DELETE delete nothing\n without invoking the delete callback. `BETWEEN` arrives as two comparisons and `NOT IN` as `NOT` around `IN`. Casts\n are left out where they only widen a numeric column or constant, whether the statement wrote them or the engine added\n them, so the remote compares the values with its own column types.\n\n The clause follows this grammar, with single spaces exactly as shown:\n\n - `predicate := \"\" | condition`\n - `condition := \"(\" condition \" AND \" condition { \" AND \" condition } \")\"`\n - `condition := \"(\" condition \" OR \" condition { \" OR \" condition } \")\"`\n - `condition := \"(NOT \" condition \")\"`\n - `condition := \"(\" operand \" \" comparison \" \" operand \")\"`\n - `condition := \"(\" operand \" IS NULL)\" | \"(\" operand \" IS NOT NULL)\"`\n - `condition := \"(\" operand \" IN (\" operand { \", \" operand } \"))\"`\n - `condition := \"(\" column \" = TRUE)\"`, for a BOOLEAN column used as the condition\n - `comparison := \"=\" | \"<>\" | \"<\" | \"<=\" | \">\" | \">=\"`\n - `operand := column | literal`\n - `column`: a column name of the table exactly as declared, in double quotes, with every `\"` doubled\n - `literal`: `NULL`, `TRUE` or `FALSE`; an integer such as `-42`; a decimal such as `12.50`; or a string in single\n quotes with every `'` doubled, such as `'O''Brien'`. A FLOAT or DOUBLE constant arrives as an integer when its value\n is finite, a whole number and at most 2^53 in magnitude, so `= 5.0` against a DOUBLE column arrives as `= 5`; any\n other FLOAT or DOUBLE constant fails the DELETE before the delete callback is invoked\n\n For example, `WHERE a BETWEEN 1 AND 5 AND name <> 'O''Brien'` arrives as `((\"a\" >= 1) AND (\"a\" <= 5) AND (\"name\" <>\n 'O''Brien'))`. The remote evaluates the clause with its own semantics, so its collation, string ordering and handling\n of NaN decide which rows match. A condition the grammar cannot express, such as a function call on a column, a\n subquery, a constant of another type or any other cast, fails the DELETE before the delete callback is invoked.\n Strings and names never contain a NUL character: a DELETE that would need one fails the same way.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param predicate Receives a borrowed view of the predicate. Valid for the duration of the callback.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_get_predicate(
+        info: duckdb_v2_storage_delete_info_handle,
+        predicate: *mut duckdb_v2_str,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Reports the number of rows the remote deleted, which the DELETE returns. Defaults to 0. A count above the largest\n BIGINT results in an error and leaves the reported count unchanged.\n\n history:\n - unstable: v2.0.0\n\n @param info The info handle.\n @param count The number of rows deleted.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_storage_delete_info_set_row_count(
+        info: duckdb_v2_storage_delete_info_handle,
+        count: idx_t,
         err: *mut duckdb_v2_error_info_handle,
     ) -> DUCKDB_V2_ERROR;
 }
