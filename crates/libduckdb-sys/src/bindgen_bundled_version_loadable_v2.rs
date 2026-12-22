@@ -6503,6 +6503,28 @@ pub struct duckdb_ext_api_v2 {
             err: *mut duckdb_v2_error_info_handle,
         ) -> DUCKDB_V2_ERROR,
     >,
+    pub duckdb_v2_table_function_init_global_get_filter: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_table_function_init_global_info_handle,
+            index: idx_t,
+            filter: *mut duckdb_v2_expression_handle,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_table_function_init_global_get_filter_count: ::std::option::Option<
+        unsafe extern "C" fn(
+            info: duckdb_v2_table_function_init_global_info_handle,
+            count: *mut idx_t,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
+    pub duckdb_v2_table_function_set_dynamic_filter_pushdown: ::std::option::Option<
+        unsafe extern "C" fn(
+            function: duckdb_v2_table_function_handle,
+            enable: bool,
+            err: *mut duckdb_v2_error_info_handle,
+        ) -> DUCKDB_V2_ERROR,
+    >,
 }
 static __DUCKDB_V2_ARENA_ALLOCATE: ::std::sync::atomic::AtomicPtr<()> = ::std::sync::atomic::AtomicPtr::new(
     ::std::ptr::null_mut(),
@@ -20880,6 +20902,71 @@ pub unsafe extern "C" fn duckdb_v2_storage_insert_info_set_state(
     (fun)(info, state, err)
 }
 
+static __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_table_function_init_global_get_filter(
+    info: duckdb_v2_table_function_init_global_info_handle,
+    index: idx_t,
+    filter: *mut duckdb_v2_expression_handle,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_table_function_init_global_info_handle,
+        index: idx_t,
+        filter: *mut duckdb_v2_expression_handle,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, index, filter, err)
+}
+
+static __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER_COUNT: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_table_function_init_global_get_filter_count(
+    info: duckdb_v2_table_function_init_global_info_handle,
+    count: *mut idx_t,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER_COUNT
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        info: duckdb_v2_table_function_init_global_info_handle,
+        count: *mut idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(info, count, err)
+}
+
+static __DUCKDB_V2_TABLE_FUNCTION_SET_DYNAMIC_FILTER_PUSHDOWN: ::std::sync::atomic::AtomicPtr<
+    (),
+> = ::std::sync::atomic::AtomicPtr::new(::std::ptr::null_mut());
+pub unsafe extern "C" fn duckdb_v2_table_function_set_dynamic_filter_pushdown(
+    function: duckdb_v2_table_function_handle,
+    enable: bool,
+    err: *mut duckdb_v2_error_info_handle,
+) -> DUCKDB_V2_ERROR {
+    let function_ptr = __DUCKDB_V2_TABLE_FUNCTION_SET_DYNAMIC_FILTER_PUSHDOWN
+        .load(::std::sync::atomic::Ordering::Acquire);
+    assert!(
+        ! function_ptr.is_null(), "DuckDB API not initialized or DuckDB feature omitted"
+    );
+    let fun: unsafe extern "C" fn(
+        function: duckdb_v2_table_function_handle,
+        enable: bool,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR = ::std::mem::transmute(function_ptr);
+    (fun)(function, enable, err)
+}
+
 /// Like DUCKDB_EXTENSION_API_INIT macro
 pub unsafe fn duckdb_rs_extension_api_v2_init(
     input: &duckdb_v2_extension_input,
@@ -23583,6 +23670,18 @@ pub unsafe fn duckdb_rs_extension_api_v2_init(
     }
     if let Some(fun) = (*p_api).duckdb_v2_storage_insert_info_set_state {
         __DUCKDB_V2_STORAGE_INSERT_INFO_SET_STATE
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_table_function_init_global_get_filter {
+        __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_table_function_init_global_get_filter_count {
+        __DUCKDB_V2_TABLE_FUNCTION_INIT_GLOBAL_GET_FILTER_COUNT
+            .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
+    }
+    if let Some(fun) = (*p_api).duckdb_v2_table_function_set_dynamic_filter_pushdown {
+        __DUCKDB_V2_TABLE_FUNCTION_SET_DYNAMIC_FILTER_PUSHDOWN
             .store(fun as usize as *mut (), ::std::sync::atomic::Ordering::Release);
     }
     Ok(true)
