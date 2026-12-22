@@ -5803,6 +5803,14 @@ unsafe extern "C" {
     ) -> DUCKDB_V2_ERROR;
 }
 unsafe extern "C" {
+    #[doc = " Sets whether the table function takes the filters a join derives at runtime. Defaults to false.\n\n When a join builds a hash table, the engine derives filters on the join keys from it - e.g. the keys' range, or the\n list of keys when there are few - and hands them to the scans on the other side of the join. With this set, a scan of\n the function is one of them: the global init callback can read the filters via\n `duckdb_v2_table_function_init_global_get_filter()` and use them to read fewer rows, e.g. by sending them to the\n system it reads from. The filters only ever narrow down rows the join would drop anyway, and the engine keeps\n checking every row the function produces, so the function may apply any of them, all, or none. The query's own\n filters are not affected: they still go to `duckdb_v2_table_function_set_filter_pushdown_callback()`.\n\n The engine initializes a scan on the probe side of a join after the join has finished its build side, so the filters\n are complete by the time the global init callback runs. A scan that runs before that, or concurrently (e.g. because\n it feeds an aggregate below the join), sees fewer filters or none.\n\n history:\n - unstable: v2.0.0\n\n @param function The function to configure.\n @param enable Whether the function takes runtime join filters.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_table_function_set_dynamic_filter_pushdown(
+        function: duckdb_v2_table_function_handle,
+        enable: bool,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
     #[doc = " Sets the optional filter pushdown callback of the table function.\n\n The filter pushdown callback is invoked while the query is optimized, after the bind callback and before any init\n callback, with the filter predicates the query applies to the function's rows. Each predicate is a bound expression\n the callback can inspect with the `expression` functions; the callback accepts the predicates it will apply itself\n via `duckdb_v2_table_function_filter_pushdown_accept()`, typically after recording what they select in the bind data.\n The engine then stops applying the accepted predicates and keeps applying the rest above the scan, so accepting a\n predicate is a promise to filter the rows exactly as it would have. The optimizer may invoke the callback more than\n once for the same query, each time with the predicates not yet accepted; it is not invoked when there are none.\n\n history:\n - unstable: v2.0.0\n\n @param function The function to set the filter pushdown callback of.\n @param callback The filter pushdown callback to set.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
     pub fn duckdb_v2_table_function_set_filter_pushdown_callback(
         function: duckdb_v2_table_function_handle,
@@ -5898,6 +5906,23 @@ unsafe extern "C" {
         info: duckdb_v2_table_function_init_global_info_handle,
         index: idx_t,
         column_index: *mut idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Returns the number of filters the scan may apply.\n\n Only a function with `duckdb_v2_table_function_set_dynamic_filter_pushdown()` set receives filters; for any other the\n count is `0`. Valid indices for `duckdb_v2_table_function_init_global_get_filter()` are `0` up to (but excluding)\n this count.\n\n history:\n - unstable: v2.0.0\n\n @param info The global init info handle.\n @param count Receives the number of filters.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_table_function_init_global_get_filter_count(
+        info: duckdb_v2_table_function_init_global_info_handle,
+        count: *mut idx_t,
+        err: *mut duckdb_v2_error_info_handle,
+    ) -> DUCKDB_V2_ERROR;
+}
+unsafe extern "C" {
+    #[doc = " Retrieves the filter at the given index.\n\n Fails if the index is out of bounds. The filter is a bound predicate on one column, evaluating to `BOOLEAN`, built\n only from nodes the `expression` functions model: comparisons with constants, `IN` lists, `IS NULL`, conjunctions and\n the like. Its column references index the columns declared with `duckdb_v2_table_function_bind_add_result_column()`,\n in declaration order (see `duckdb_v2_expression_column_ref_get_index()`). The predicate holds for every row the\n engine needs from the scan, but may hold for more: the engine's own filters can test more precisely than the\n predicate expresses (e.g. a bloom filter), and those parts are left out. The engine still filters the rows, so\n applying the predicate is optional. A dynamic filter, whose bound tightens while the query runs, is given with its\n bound at the time of the call. Borrowed; valid only for the duration of the callback.\n\n history:\n - unstable: v2.0.0\n\n @param info The global init info handle.\n @param index The index of the filter to retrieve.\n @param filter Receives the borrowed predicate.\n @param err Optional. On failure, receives an opaque info handle the caller must destroy via\n `duckdb_v2_error_info_destroy()`.\n @return DUCKDB_V2_ERROR"]
+    pub fn duckdb_v2_table_function_init_global_get_filter(
+        info: duckdb_v2_table_function_init_global_info_handle,
+        index: idx_t,
+        filter: *mut duckdb_v2_expression_handle,
         err: *mut duckdb_v2_error_info_handle,
     ) -> DUCKDB_V2_ERROR;
 }

@@ -836,3 +836,168 @@ fn test_table_function_claim_batch() -> Result<()> {
     assert!(error.message.contains("cannot claim batch 3"), "{error}");
     Ok(())
 }
+
+/// Renders a runtime join filter, e.g. `(IN #0 3 7 500)`, with `IN` candidates in ascending order.
+fn describe_filter(expression: &crate::expression::Expression<'_>) -> Result<String> {
+    let kind = expression.expression_type()?;
+    let operator = match kind {
+        ExpressionType::BoundColumnRef => return Ok(format!("#{}", expression.reference_index()?)),
+        ExpressionType::ValueConstant => {
+            return Ok(expression
+                .get_constant_value()?
+                .get::<i64>()?
+                .map_or("NULL".into(), |v| v.to_string()));
+        }
+        ExpressionType::CompareIn => "IN",
+        ExpressionType::CompareGreaterThanOrEqualTo => ">=",
+        ExpressionType::CompareLessThanOrEqualTo => "<=",
+        ExpressionType::ConjunctionAnd => "AND",
+        other => return Ok(format!("{other:?}")),
+    };
+    let mut operands = expression
+        .children()?
+        .iter()
+        .map(describe_filter)
+        .collect::<Result<Vec<_>>>()?;
+    if kind == ExpressionType::CompareIn {
+        operands[1..].sort_by_key(|value| value.parse::<i64>().unwrap_or(i64::MAX));
+    }
+    Ok(format!("({operator} {})", operands.join(" ")))
+}
+
+struct KeyScanBindData {
+    rows: i64,
+    cursor: AtomicUsize,
+}
+
+/// Emits `i` = 0..rows and records the runtime join filters its global init receives.
+struct KeyScan {
+    filters: Arc<Mutex<Option<Vec<String>>>>,
+}
+
+impl TableFunctionCallbacks for KeyScan {
+    type BindData = KeyScanBindData;
+    type GlobalState = ();
+    type LocalState = ();
+
+    fn bind(
+        &self,
+        context: &Context,
+        arguments: Vec<BindArgument>,
+        bind_handle: BindFunctionHandle<'_>,
+    ) -> Result<Self::BindData> {
+        let rows = arguments[0].value.as_ref().unwrap().get::<i32>()?.unwrap_or(0) as i64;
+        bind_handle.add_result_column("i", &i64::logical_type(context)?)?;
+        // a large, exact estimate, so that the optimizer builds a join on the other side
+        bind_handle.set_cardinality(rows as usize, true)?;
+        Ok(KeyScanBindData {
+            rows,
+            cursor: AtomicUsize::new(0),
+        })
+    }
+
+    fn init_global_state(
+        &self,
+        _bind_data: &Self::BindData,
+        _context: &Context,
+        columns: InitColumnData<'_>,
+    ) -> Result<(Option<Self::GlobalState>, Option<usize>)> {
+        let filters = (0..columns.dynamic_filter_count()?)
+            .map(|index| describe_filter(&columns.dynamic_filter(index)?))
+            .collect::<Result<Vec<_>>>()?;
+        assert!(columns.dynamic_filter(filters.len()).is_err());
+        *self.filters.lock().unwrap() = Some(filters);
+        Ok((None, Some(1)))
+    }
+
+    fn init_local_state(
+        &self,
+        _bind_data: &Self::BindData,
+        _global_state: Option<&Self::GlobalState>,
+        _context: &Context,
+        columns: InitColumnData<'_>,
+    ) -> Result<Option<Self::LocalState>> {
+        // runtime filters belong to the global init
+        assert_eq!(columns.dynamic_filter_count()?, 0);
+        assert!(columns.dynamic_filter(0).is_err());
+        Ok(None)
+    }
+
+    fn exec(
+        &self,
+        bind_data: &Self::BindData,
+        _global_state: Option<&Self::GlobalState>,
+        _local_state: Option<&mut Self::LocalState>,
+        _context: &Context,
+        mut output: DataChunkRef<'_>,
+        _columns: ExecColumnInfo<'_>,
+    ) -> Result<()> {
+        let start = bind_data.cursor.fetch_add(2_048, Ordering::SeqCst) as i64;
+        let size = (bind_data.rows - start).clamp(0, 2_048) as usize;
+        let mut vector = output.get_vector_at_mut::<i64>(0)?;
+        vector.set_size(size)?;
+        let mut writer = vector.writer()?;
+        for row in 0..size {
+            writer.set(row, Some(start + row as i64))?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn test_table_function_dynamic_filters() -> Result<()> {
+    for enabled in [true, false] {
+        let filters = Arc::new(Mutex::new(None));
+        let env = Environment::new()?;
+        let instance = env.open(StorageLocation::InMemory)?;
+        let conn = instance.connect()?;
+        TableFunctionBuilder::new(
+            "key_scan",
+            SignatureBuilder::new().param(FunctionParameter::new::<i32>("rows")),
+            KeyScan {
+                filters: filters.clone(),
+            },
+        )
+        .with_projection_pushdown(true)
+        .with_dynamic_filter_pushdown(enabled)
+        .register(&conn)?;
+
+        let count = |sql: &str| -> Result<i64> {
+            let mut result = conn.query(sql, Parameters::None)?;
+            let chunk = result.next_chunk()?.expect("count returns one row");
+            Ok(*chunk.get_vector_at::<i64>(0)?.reader()?.get(0)?.unwrap())
+        };
+        let received = || filters.lock().unwrap().take().expect("global init ran");
+
+        // A few keys: the scan learns them as a list, on the column it declared first.
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM key_scan(100000) s JOIN (VALUES (3::BIGINT), (7::BIGINT), (500::BIGINT)) v(k) ON s.i = v.k"
+            )?,
+            3
+        );
+        let expected: Vec<String> = if enabled {
+            vec!["(IN #0 3 7 500)".into()]
+        } else {
+            vec![]
+        };
+        assert_eq!(received(), expected);
+
+        // Too many keys for a list: the scan learns their range.
+        assert_eq!(
+            count("SELECT count(*) FROM key_scan(100000) s JOIN range(1000, 1200) r(k) ON s.i = r.k")?,
+            200
+        );
+        let expected: Vec<String> = if enabled {
+            vec!["(AND (>= #0 1000) (<= #0 1199))".into()]
+        } else {
+            vec![]
+        };
+        assert_eq!(received(), expected);
+
+        // The query's own filters stay with the engine.
+        assert_eq!(count("SELECT count(*) FROM key_scan(1000) WHERE i < 10")?, 10);
+        assert_eq!(received(), Vec::<String>::new());
+    }
+    Ok(())
+}

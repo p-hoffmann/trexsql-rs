@@ -213,6 +213,43 @@ impl<'a> InitColumnData<'a> {
 
         Ok(original_index as usize)
     }
+
+    /// Return the number of runtime join filters handed to the scan.
+    ///
+    /// Only global initialization of a function registered with
+    /// [`TableFunctionBuilder::with_dynamic_filter_pushdown`] receives filters; otherwise this is `0`.
+    pub fn dynamic_filter_count(&self) -> Result<usize> {
+        match self.handle {
+            Local(_) => Ok(0),
+            Global(handle) => check_api_call!(ffi::duckdb_v2_table_function_init_global_get_filter_count, *handle, RET)
+                .map(|count| count as usize),
+        }
+    }
+
+    /// Borrow the runtime join filter at `index` for the duration of the callback.
+    ///
+    /// The filter is a boolean predicate on one column, built from comparisons with constants, `IN` lists,
+    /// `IS NULL` checks and conjunctions. Its column references ([`Expression::reference_index`]) are
+    /// bind-declared column indices, not projected positions. Every row the query needs satisfies it, but more
+    /// rows may: applying it is optional, since DuckDB still filters the rows itself. Fails if `index` is out of
+    /// bounds.
+    pub fn dynamic_filter(&self, index: usize) -> Result<Expression<'a>> {
+        match self.handle {
+            Local(_) => Err(Error::api_error(
+                "Dynamic filters are only available during global initialization",
+            )),
+            Global(handle) => check_api_call!(
+                ffi::duckdb_v2_table_function_init_global_get_filter,
+                *handle,
+                index as u64,
+                RET
+            )
+            .map(|expression_handle| Expression {
+                handle: expression_handle,
+                _marker: std::marker::PhantomData,
+            }),
+        }
+    }
 }
 
 /// Candidate filters and column mappings offered for pushdown.
@@ -629,6 +666,7 @@ pub struct TableFunctionBuilder<T: TableFunctionCallbacks> {
     signature: SignatureBuilder,
     user_data: OpaqueHandle<T>,
     projection_pushdown: bool,
+    dynamic_filter_pushdown: bool,
     progress_callback: ffi::duckdb_v2_table_function_progress_callback_fn,
     filter_pushdown_callback: ffi::duckdb_v2_table_function_filter_pushdown_callback_fn,
     partition_data_callback: ffi::duckdb_v2_table_function_partition_data_callback_fn,
@@ -683,6 +721,7 @@ impl<T: TableFunctionCallbacks> TableFunctionBuilder<T> {
             signature,
             user_data: OpaqueHandle::new(implementation),
             projection_pushdown: false,
+            dynamic_filter_pushdown: false,
             progress_callback: None,
             filter_pushdown_callback: None,
             partition_data_callback: None,
@@ -699,6 +738,18 @@ impl<T: TableFunctionCallbacks> TableFunctionBuilder<T> {
     /// projected columns in the reported order.
     pub fn with_projection_pushdown(mut self, projection_pushdown: bool) -> Self {
         self.projection_pushdown = projection_pushdown;
+        self
+    }
+
+    /// Hand the scan the filters a join derives from its build side at runtime.
+    ///
+    /// When a join builds its hash table, DuckDB derives filters on the join keys from it (their range, or their
+    /// list when there are few) and, with this enabled, hands them to scans of this function on the other side of
+    /// the join through [`InitColumnData::dynamic_filter`] during global initialization. The scan may use them to
+    /// read fewer rows; DuckDB keeps checking every row the join sees, so using them is optional. The query's own
+    /// filters are not affected (see [`TableFunctionBuilder::with_filter_pushdown`]).
+    pub fn with_dynamic_filter_pushdown(mut self, dynamic_filter_pushdown: bool) -> Self {
+        self.dynamic_filter_pushdown = dynamic_filter_pushdown;
         self
     }
 
@@ -728,6 +779,16 @@ impl<T: TableFunctionCallbacks> TableFunctionBuilder<T> {
             handle.raw(),
             self.projection_pushdown
         )?;
+
+        // Only set when enabled, so that a function that does not ask for runtime filters keeps
+        // working against an engine that predates them.
+        if self.dynamic_filter_pushdown {
+            check_api_call!(
+                ffi::duckdb_v2_table_function_set_dynamic_filter_pushdown,
+                handle.raw(),
+                true
+            )?;
+        }
 
         check_api_call!(
             ffi::duckdb_v2_table_function_set_user_data,
